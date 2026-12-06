@@ -703,13 +703,61 @@ export function smoothTrack(raw, { turn = 2, move = 3, depth = null, keepDepth =
   // and positions from a head mask (position only)
   const G = guides || new Map();
   if (!raw.rows.some((r, i) => r?.ok || G.has(i))) return null;
-  const toP = (t) => [t[0] / t[2], t[1] / t[2], Math.log(t[2])];
+  // Smooth the middle of the rigid head, not the 3D solve's origin.  Translation and
+  // rotation are coupled: if q is smoothed but t is not corrected, HEAD_CENTER moves
+  // on screen and the model appears to slide off the face during a turn.  Keeping this
+  // point in screen space and reconstructing t below makes the head visibly "stick".
+  const centre = (q, t) => {
+    const d = qrot(q, HEAD_CENTER);
+    return [t[0] + d[0], t[1] + d[1], t[2] + d[2]];
+  };
+  const toP = (q, t) => {
+    const c = centre(q, t);
+    return [c[0] / c[2], c[1] / c[2], Math.log(Math.max(c[2], 1e-6))];
+  };
+  const fromP = (q, p) => {
+    const z = Math.exp(p[2]);
+    const c = [p[0] * z, p[1] * z, z];
+    const d = qrot(q, HEAD_CENTER);
+    return [c[0] - d[0], c[1] - d[1], c[2] - d[2]];
+  };
   // 1) smooth the tracked frames, using tracked frames only (screen position + depth (log))
-  const S = raw.rows.map((r) => (r?.ok ? { q: r.q, p: toP(r.t) } : null));
-  const W = raw.rows.map((r) => {
+  const S = raw.rows.map((r) => (r?.ok ? { q: r.q, p: toP(r.q, r.t) } : null));
+  // Reframes (zoom / pan / edit cuts): never compare or smooth position/depth across one.
+  const seg = new Array(n).fill(0);
+  if (cuts?.length) { let c = 0; const cs = new Set(cuts); for (let i = 0; i < n; i++) { if (cs.has(raw.start + i)) c++; seg[i] = c; } }
+
+  // Detector confidence says whether the landmarks fit a face, but a landmark set can
+  // fit perfectly and still jump as a whole for one frame.  Find only those isolated
+  // impulses by comparing a solve with the motion between its neighbours.  Real pans
+  // and turns are retained because their neighbours predict them.  This is O(frames),
+  // adds no model and is deliberately conservative (roughly 5 px on a 200 px head is
+  // left alone).
+  const temporalReliability = (i) => {
+    if (!S[i] || raw.rows[i]?.marked) return 1;
+    let a = i - 1, b = i + 1;
+    while (a >= 0 && i - a <= 3 && (!S[a] || seg[a] !== seg[i])) a--;
+    while (b < n && b - i <= 3 && (!S[b] || seg[b] !== seg[i])) b++;
+    if (a < 0 || b >= n || i - a > 3 || b - i > 3 || seg[a] !== seg[i] || seg[b] !== seg[i]) return 1;
+    const u = (i - a) / (b - a);
+    const pp = S[a].p.map((v, k) => v + (S[b].p[k] - v) * u);
+    const z = Math.exp(S[i].p[2]);
+    const head = Math.max(160 / z, 1e-4); // angular height of the average head
+    const place = Math.hypot(S[i].p[0] - pp[0], S[i].p[1] - pp[1]) / head;
+    const depthJump = Math.abs(S[i].p[2] - pp[2]);
+    const turnJump = qangleDeg(S[i].q, qslerp(S[a].q, S[b].q, u));
+    const score = Math.max(
+      Math.max(0, place - 0.025) / 0.06,
+      Math.max(0, depthJump - 0.02) / 0.07,
+      Math.max(0, turnJump - 1.5) / 7,
+    );
+    return 1 / (1 + score ** 4);
+  };
+  const W = raw.rows.map((r, i) => {
     if (!r?.ok) return 0;
     const qv = qualityOf(r);
-    return Math.max(0.05, Math.min(1, r.conf)) * (qv === QUALITY.BAD ? 0.25 : qv === QUALITY.OK ? 0.7 : 1);
+    const detector = Math.max(0.05, Math.min(1, r.conf)) * (qv === QUALITY.BAD ? 0.25 : qv === QUALITY.OK ? 0.7 : 1);
+    return Math.max(0.015, detector * temporalReliability(i));
   });
   const gauss = (sigma) => {
     if (sigma <= 0.05) return null;
@@ -722,13 +770,10 @@ export function smoothTrack(raw, { turn = 2, move = 3, depth = null, keepDepth =
   const kz = gauss(depth ?? move * 1.5 + (move > 0 ? 1 : 0));
   // Keep distance: the head stays at its usual distance (middle of the tracked frames); place and turn still follow
 
-  // local curve fit (weighted, 2nd order): follows the motion - nothing lags at
+  // Local curve fit (weighted, 2nd order): follows the motion - nothing lags at
   // the ends and turning points aren't rounded off - while the shake averages
   // out. Falls back to a straight line / average where there's little data.
-  // reframes (zoom / pan in the shot): place and size jump there, so their smoothing stays on one side
-  const seg = new Array(n).fill(0);
-  if (cuts?.length) { let c = 0; const cs = new Set(cuts); for (let i = 0; i < n; i++) { if (cs.has(raw.start + i)) c++; seg[i] = c; } }
-  // (Keep distance: one distance per stretch between reframes)
+  // (Keep distance: one distance per stretch between reframes.)
   const keepZ = new Map();
   if (keepDepth) {
     const by = new Map();
@@ -779,22 +824,30 @@ export function smoothTrack(raw, { turn = 2, move = 3, depth = null, keepDepth =
     Fp[i] = p;
   }
   // 2) the gaps: a smooth curve through the smoothed edges and your guides that keeps
-  // the speed going in and out; past the ends of the clip it carries on and eases out
+  // the speed going in and out; past the ends of the clip it carries on and eases out.
+  // Fill rotation first: a position-only mask guide still needs the estimated rotation
+  // to convert its solve origin into the stable head-centre representation.
   const filled = raw.rows.map((r, i) => !r?.ok && !G.has(i));
   for (const [i, g] of G) {
     if (i < 0 || i >= n || raw.rows[i]?.ok) continue;
     if (g.q) Fq[i] = g.q;
-    if (g.t) Fp[i] = toP(g.t);
+  }
+  if (!Fq.some(Boolean)) {
+    const i = [...G.keys()].find((k) => k >= 0 && k < n) ?? 0;
+    Fq[i] = [0, 0, 0, 1];
+  }
+  fillRot(Fq, hold);
+  for (const [i, g] of G) {
+    if (i < 0 || i >= n || raw.rows[i]?.ok) continue;
+    if (g.t) Fp[i] = toP(g.q || Fq[i], g.t);
   }
   fillVec(Fp, 3, hold);
-  fillRot(Fq, hold);
   const out = new Array(n);
   for (let i = 0; i < n; i++) {
-    const p = Fp[i];
-    const z = Math.exp(p[2]);
-    out[i] = { q: qnorm(Fq[i]), t: [p[0] * z, p[1] * z, z], filled: filled[i] };
+    const q = qnorm(Fq[i]);
+    out[i] = { q, t: fromP(q, Fp[i]), filled: filled[i] };
     const g = G.get(i);
-    if (g?.exact && !raw.rows[i]?.ok) out[i] = { q: g.q, t: g.t.slice(), filled: false, guide: true }; // your anchor: exactly
+    if (g?.exact && g.q && g.t && !raw.rows[i]?.ok) out[i] = { q: g.q, t: g.t.slice(), filled: false, guide: true }; // your anchor: exactly
   }
   return out;
 }

@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased — steadier, lighter tracking
+
+- **Head lock:** tracking now smooths the visible centre of the rigid head and compensates translation when rotation is
+  filtered, so the model no longer slides off the face during ordinary turns.
+- **Jitter rejection:** isolated position, depth and rotation impulses are down-weighted before the existing motion
+  smoother. It is a small linear-time browser calculation—no new model, GPU use or dependency.
+- **Expressions:** confidence-weighted temporal filtering calms small/profile-face readings and isolated blendshape
+  spikes while keeping one-frame blinks. The default expression pass uses MediaPipe's one-face temporal mode, which is
+  both steadier and lighter; set `FACERIG3D_EXPRESSION_FACES=2` (up to 4) before starting ComfyUI for multi-face clips.
+- **Low-resource path:** the Track source menu now calls out **Built-in (lightest)**: one MediaPipe pass, with no
+  DWPose / OpenPose / ViTPose node required.
+
 ## v1.0.0 — Head swap (first public release)
 
 - **Heads:** two ready-made, fully rigged heads (Woman and Man) with 23 expressions, built from public-domain data.

@@ -15,7 +15,7 @@ import numpy as np
 
 from . import video as V
 
-VERSION = "e2"
+VERSION = "e3"  # e3: single-face temporal tracking by default + stable multi-face association
 NAMES = ["_neutral", "browDownLeft", "browDownRight", "browInnerUp", "browOuterUpLeft", "browOuterUpRight", "cheekPuff",
          "cheekSquintLeft", "cheekSquintRight", "eyeBlinkLeft", "eyeBlinkRight", "eyeLookDownLeft", "eyeLookDownRight",
          "eyeLookInLeft", "eyeLookInRight", "eyeLookOutLeft", "eyeLookOutRight", "eyeLookUpLeft", "eyeLookUpRight",
@@ -48,8 +48,15 @@ def _reader(fps: float):
         from mediapipe.tasks.python import vision
     except Exception as e:  # noqa: BLE001
         raise TD.BuiltinUnavailable("Reading expressions needs MediaPipe: run  pip install mediapipe  in ComfyUI's Python, then restart ComfyUI") from e
+    # One face enables MediaPipe's temporal landmark smoothing and is materially
+    # lighter on CPU-only machines. Expression transfer is for the selected head;
+    # advanced multi-person clips can opt back in before starting ComfyUI.
+    try:
+        num_faces = min(4, max(1, int(os.environ.get("FACERIG3D_EXPRESSION_FACES", "1"))))
+    except ValueError:
+        num_faces = 1
     opts = vision.FaceLandmarkerOptions(base_options=mpt.BaseOptions(model_asset_path=_model_path()), running_mode=vision.RunningMode.VIDEO,
-                                        num_faces=3, output_face_blendshapes=True, output_facial_transformation_matrixes=True,
+                                        num_faces=num_faces, output_face_blendshapes=True, output_facial_transformation_matrixes=True,
                                         min_face_detection_confidence=0.3, min_face_presence_confidence=0.3, min_tracking_confidence=0.3)
     lm = vision.FaceLandmarker.create_from_options(opts)
     state = {"t": -1}
@@ -65,6 +72,8 @@ def _reader(fps: float):
             mat = np.array(r.facial_transformation_matrixes[k]).tolist() if r.facial_transformation_matrixes else None
             out.append({"bs": bs, "mat": mat, "pts": [(p.x, p.y, p.z) for p in face]})
         return out
+    run.close = lm.close
+    run.num_faces = num_faces
     return run
 
 
@@ -81,39 +90,87 @@ def lip_gap(pts, W, H):
     return float(g / span)
 
 
+def _pick_face(faces, width, height, state):
+    """Keep one identity when MediaPipe returns several faces.
+
+    Nearest-centre alone can jump to a smaller face crossing the subject.  Use a
+    constant-velocity prediction in face-width units plus size continuity, reject
+    implausible jumps, and only reacquire after a real gap / shot change.
+    Returns (face, centre_px, width_px), or None.
+    """
+    found = []
+    for face in faces:
+        pts = np.asarray([q[:2] for q in face.get("pts", [])], dtype=float)
+        if not len(pts):
+            continue
+        pts *= [width, height]
+        centre = pts.mean(axis=0)
+        size = float(np.ptp(pts[:, 0]))
+        if size >= 2:
+            found.append((face, centre, size))
+    if not found:
+        state["missed"] = state.get("missed", 0) + 1
+        return None
+    if state.get("centre") is None or state.get("missed", 0) >= 12:
+        chosen = max(found, key=lambda x: x[2])
+    else:
+        missed = state.get("missed", 0)
+        predicted = state["centre"] + state.get("velocity", np.zeros(2)) * min(missed + 1, 3)
+        old_size = max(float(state.get("size", 1)), 1.0)
+
+        def cost(item):
+            _, centre, size = item
+            scale = max(0.5 * (old_size + size), 8.0)
+            return float(np.linalg.norm(centre - predicted) / scale + 0.45 * abs(np.log(max(size, 1) / old_size)))
+
+        chosen = min(found, key=cost)
+        # No human head moves more than roughly one width per frame. Prefer a
+        # missing expression frame over briefly copying another person's face.
+        if cost(chosen) > 1.25 + 0.2 * min(missed, 5):
+            state["missed"] = missed + 1
+            return None
+    _, centre, size = chosen
+    elapsed = state.get("missed", 0) + 1
+    if state.get("centre") is None:
+        velocity = np.zeros(2)
+    else:
+        measured = (centre - state["centre"]) / elapsed
+        velocity = 0.6 * state.get("velocity", np.zeros(2)) + 0.4 * measured
+    state.update(centre=centre, velocity=velocity, size=size, missed=0)
+    return chosen
+
+
 def read_frames(paths, fps, progress=None):
     """All frames in order -> per frame: None (no face) or {"v": 52 values, "yaw", "pitch", "size", "c"}.
-    With several faces, keeps following the one it chose (the biggest at first, then the nearest)."""
+    MediaPipe runs in VIDEO mode; the default one-face path is its lightest and steadiest mode."""
     from PIL import Image
     run = _reader(fps)
-    out, prev = [], None
-    for i, p in enumerate(paths):
-        rgb = np.asarray(Image.open(p).convert("RGB"))
-        H, W = rgb.shape[:2]
-        faces = run(rgb, i)
-        best = None
-        for f in faces:
-            P = np.array([q[:2] for q in f["pts"]]) * [W, H]
-            c = P.mean(0); size = float(np.ptp(P[:, 0]))
-            score = -np.linalg.norm(c - prev) if prev is not None else size
-            if best is None or score > best[0]:
-                best = (score, f, c, size)
-        if best is None:
-            out.append(None)
-        else:
-            _, f, c, size = best
-            prev = c
-            yaw = pitch = 0.0
-            if f["mat"] is not None:
-                M = np.array(f["mat"])[:3, :3]
-                M = M / np.cbrt(max(abs(np.linalg.det(M)), 1e-9))
-                yaw = float(np.degrees(np.arctan2(M[0, 2], M[2, 2])))
-                pitch = float(np.degrees(np.arcsin(np.clip(-M[1, 2], -1, 1))))
-            vals = [round(float(f["bs"].get(n, 0.0)), 4) for n in ARKIT[:-1]] + [0.0]
-            out.append({"v": vals, "yaw": round(yaw, 1), "pitch": round(pitch, 1), "size": round(size, 1), "c": [round(float(c[0]), 1), round(float(c[1]), 1)],
-                        "g": round(lip_gap(f["pts"], W, H), 4)})
-        if progress:
-            progress(i + 1)
+    out = []
+    identity = {"centre": None, "velocity": np.zeros(2), "size": 0.0, "missed": 0}
+    try:
+        for i, p in enumerate(paths):
+            rgb = np.asarray(Image.open(p).convert("RGB"))
+            H, W = rgb.shape[:2]
+            best = _pick_face(run(rgb, i), W, H, identity)
+            if best is None:
+                out.append(None)
+            else:
+                f, c, size = best
+                yaw = pitch = 0.0
+                if f["mat"] is not None:
+                    M = np.array(f["mat"])[:3, :3]
+                    M = M / np.cbrt(max(abs(np.linalg.det(M)), 1e-9))
+                    yaw = float(np.degrees(np.arctan2(M[0, 2], M[2, 2])))
+                    pitch = float(np.degrees(np.arcsin(np.clip(-M[1, 2], -1, 1))))
+                vals = [round(float(f["bs"].get(n, 0.0)), 4) for n in ARKIT[:-1]] + [0.0]
+                out.append({"v": vals, "yaw": round(yaw, 1), "pitch": round(pitch, 1), "size": round(size, 1), "c": [round(float(c[0]), 1), round(float(c[1]), 1)],
+                            "g": round(lip_gap(f["pts"], W, H), 4)})
+            if progress:
+                progress(i + 1)
+    finally:
+        close = getattr(run, "close", None)
+        if close:
+            close()
     return out
 
 

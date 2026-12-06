@@ -155,16 +155,16 @@ export class TrackController {
       wrap.append(el("span", "fr3d-numlabel", label), r, val);
       return { wrap, r, val };
     };
-    this.turnCtl = slider("Turn smooth", "Smooths the head's turning. Raise it if the face shakes; lower it if it lags on fast turns.", "turn", 10);
-    this.moveCtl = slider("Move smooth", "Smooths the head's position on the screen.", "move", 10);
-    this.depthCtl = slider("Depth smooth", "Smooths how near / far the head is (its size). Raise it if the model swells and shrinks, e.g. when she opens her mouth.", "depth", 20);
+    this.turnCtl = slider("Turn smooth", "Smooths the head's turning. One-frame detector jumps are rejected automatically; raise this for persistent shake, or lower it for very fast turns.", "turn", 10);
+    this.moveCtl = slider("Move smooth", "Smooths the head's position on the screen. Rotation is compensated so the middle of the head stays stuck to the face.", "move", 10);
+    this.depthCtl = slider("Depth smooth", "Smooths how near / far the head is (its size). One-frame size jumps are rejected automatically; raise this if the model still swells and shrinks.", "depth", 20);
     this.keepBtn = btn("Keep distance", "Keep the head at one distance (her usual one in this shot): only its place and turn follow the video. For shots where she doesn't really come closer or go further.", () => { this.keepDepth = !this.keepDepth; this.syncUI(); this.scheduleApply(); this.v.opts.onStateChanged?.(); });
 
     this.learnBtn = btn("Learn face", "Learn this person's face shape from the video (more accurate when the head turns). On by default.", () => { this.learn = !this.learn; this.syncUI(); this.hint(`Learn face ${this.learn ? "on" : "off"}. Press ▶ Track`); });
     this.lookBtn = btn("Look check", "When a head is picked up anew (after being hidden, or a different head), it must look like your person: hair, skin, hat colours around the head. Stops the tracking jumping to someone else.", () => { this.lookCheck = !this.lookCheck; this.syncUI(); this.hint(`Look check ${this.lookCheck ? "on" : "off"}. Press ▶ Track`); this.v.opts.onStateChanged?.(); });
     this.sourceSel = el("select", "fr3d-select");
-    this.sourceSel.title = "Where the face points come from.\nBest of all (recommended): at Run the node looks at every frame several ways (MediaPipe on the frame, zoomed, mirrored, turned, plus your pose input's face) and keeps the points that fit a real head and match your person.\nPose input: only the pose node's face points.\nBuilt-in: MediaPipe on whole frames only.\nBest of all and Built-in need  pip install mediapipe.";
-    for (const [v, t] of [["best", "Face from: best of all (recommended)"], ["pose", "Face from: pose input"], ["builtin", "Face from: built-in (MediaPipe)"]]) {
+    this.sourceSel.title = "Where the face points come from.\nBest of all (recommended for difficult footage): at Run the node looks at every frame several ways (MediaPipe on the frame, zoomed, mirrored, turned, plus your pose input's face) and keeps the points that fit a real head and match your person.\nBuilt-in — lightest: one MediaPipe pass on whole frames; no DWPose / OpenPose / ViTPose node is needed.\nPose input: only the connected pose node's face points.\nBest of all and Built-in need  pip install mediapipe.";
+    for (const [v, t] of [["best", "Face from: best of all (difficult shots)"], ["builtin", "Face from: built-in (lightest)"], ["pose", "Face from: pose input only"]]) {
       const o = document.createElement("option");
       o.value = v;
       o.textContent = t;
