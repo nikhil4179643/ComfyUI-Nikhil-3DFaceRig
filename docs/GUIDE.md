@@ -271,12 +271,16 @@ Tab order: **Setup → Line up → Track → Animate → Face → Render**.
 3. **Neutral**: go to a frame with a relaxed face and press **Neutral = this frame**, so a face that naturally looks a
    bit sad or smiley isn't read as an expression. **Auto neutral** (the default) uses each expression's usual low.
 4. **Panel** (right): **Strength** (100% = as read; MediaPipe under-reads a few expressions, so these get a built-in
-   boost first: brows down ×2.5, eyes wide ×3, jaw open ×1.6, frown ×1.8; nose sneer follows the upper lip lifting) and **Smoothing** (in frames; Eyes start low so blinks stay sharp) for each group: Brows, Eyes, Cheeks,
-   Nose, Jaw, Mouth, Tongue. Double-click a slider to reset it. **This frame** lists the strongest expressions.
+   boost first: brows down ×2.5, eyes wide ×3, jaw open ×1.6, frown ×1.8; nose sneer follows the upper lip lifting) and **Smoothing** for each group: Brows, Eyes, Cheeks, Nose, Jaw, Mouth, Tongue. Smoothing is confidence-weighted: small/profile-face readings and isolated one-frame blendshape spikes count less, while sustained motion keeps full weight and one-frame blinks are explicitly preserved. Double-click a slider to reset it. **This frame** lists the strongest expressions.
 5. **Timeline strip** (just above the tracking strip): green = read well · yellow = unsure (turned 30–50° or a small
    face) · red = turned too far · grey = no face. Red and grey frames hold the last expression; short gaps are
    bridged smoothly, long ones ease into the next good frame.
 6. **Show on model** turns the expressions off/on in the editor (the output keeps them).
+
+Expression reading uses MediaPipe's one-face VIDEO mode by default. This enables its temporal landmark tracking and
+uses less CPU than searching for several faces. For a clip where the intended performer is not the primary face, set
+`FACERIG3D_EXPRESSION_FACES=2` (up to 4) before starting ComfyUI, then read expressions again; multi-face association
+uses predicted position and face size so a passing face is not selected for one frame.
 
 B1a.2: the jaw now also follows how far apart her lips really are (measured from the face points on every frame), so
 bared teeth, grimaces and wide-open mouths open the jaw even when MediaPipe's own jawOpen stays low; a full open mouth
@@ -452,9 +456,13 @@ frames, the frames in between can shift slightly — turning around a new pivot 
 | **SDPose** (ComfyUI built-in) | `pose_keypoints` | |
 | **ViTPose** via a DWPose-style node (e.g. SCAIL's) | `pose_keypoints` | |
 | **ViTPose** from Wan Animate's *Pose and Face Detection* | `pose_data` | The node reads the **original** detections, not the retargeted ones (those are reshaped to another body and would make the head drift). It keeps only the **biggest person** on each frame, so when someone bigger passes in front it hands over *their* head — Look check / a mask (below) take care of that. |
-| **Best of all** (default, recommended) | optional | Track tab → *Face from: best of all*, then Run. The node looks at every frame several ways — MediaPipe on the whole frame, zoomed in on the head, mirrored, turned ±25°, wider — plus your pose input's face if one is connected, and keeps the points that fit a real head and look like your person (eye lashes, lips compared with her clean frames). Hands over the face are marked so those points count less. Bowed heads, profiles and fast turns are found far more often (Shot_007: 41 → 71 tracked frames). Needs `pip install mediapipe`; without it the pose input is used alone. The result is cached, so only the first Run takes longer. |
+| **Best of all** (default; difficult shots) | optional | Track tab → *Face from: best of all*, then Run. The node looks at every frame several ways — MediaPipe on the whole frame, zoomed in on the head, mirrored, turned ±25°, wider — plus your pose input's face if one is connected, and keeps the points that fit a real head and look like your person (eye lashes, lips compared with her clean frames). Hands over the face are marked so those points count less. Bowed heads, profiles and fast turns are found far more often (Shot_007: 41 → 71 tracked frames). Needs `pip install mediapipe`; without it the pose input is used alone. The result is cached, so only the first Run takes longer. |
 | | | **Gaps:** where no face is found (a hand over it, blur, a fast turn), best of all follows her skin into the gap from the good frame before it and the one after it (up to 30 frames; 8 at the clip's start or end) and blends the two. These frames show **orange** on the timeline and in the graph editor. Shot_007: 74 → 99 of 103 frames have a face. |
-| **Built-in** (no pose node) | — | Track tab → *Face from: built-in (MediaPipe)*, then Run. The node finds faces itself. Needs `pip install mediapipe` in ComfyUI's Python; the small face model (~4 MB) downloads once into `ComfyUI/models/facerig3d/`. |
+| **Built-in (lightest)** (no pose node) | — | Track tab → *Face from: built-in (lightest)*, then Run. This is the low-resource path: one MediaPipe pass over the whole frames, no DWPose / OpenPose / ViTPose model and no GPU required. Needs `pip install mediapipe` in ComfyUI's Python; the small face model (~4 MB) is bundled (older installs download it once). Use Best of all instead for deep profiles, occlusion or hard multi-person shots. |
+
+After either source, a linear-time temporal pass rejects isolated landmark/pose jumps. Rotation is smoothed around the
+visible middle of the rigid head and translation is compensated, so filtering a turn cannot make the head slide off the
+face. This stabilization is plain browser maths—no second neural model or extra VRAM.
 
 The node works out the layout by itself (OpenPose-18, COCO-17, BODY_25, COCO-WholeBody; 68 or 70 face
 points; 0–1 or pixel coordinates; DWPose's padded canvas). If both inputs are connected, `pose_keypoints` is used.
@@ -511,14 +519,14 @@ Base, and a **Fixes** layer above that for your touch-ups. Outside the tracked r
 |---|---|
 | **⦿ Set anchor / ✕** | Use what you see on this frame as a lined-up frame (a fix key on this frame becomes part of it) / remove it. Anchor chips: click to go there. |
 | **▶ Track · Frames … – … · All** | Track the whole clip or just a range. |
-| **Turn smooth / Move smooth** | Live. Raise if the face shakes, lower if it lags on fast moves. Move smooth also calms depth. |
-| **Depth smooth** (6) | Smooths how near / far the head is, i.e. its size, on its own (Move smooth is now just the place on screen). Raise it if the model swells and shrinks. |
+| **Turn smooth / Move smooth** | Live. Isolated detector jumps are rejected automatically. Raise these for persistent shake, lower them for exceptionally fast motion. Move smooth filters the visible head centre; rotation compensation keeps that centre stuck to the face. |
+| **Depth smooth** (6) | Smooths how near / far the head is, i.e. its size, on its own. Isolated size jumps are rejected automatically; raise it if the model still swells and shrinks. |
 | **Keep distance** (off) | Holds the head at her usual distance in the shot: only its place and turn follow the video. For shots where she doesn't really come closer or go further (not for zooms or reframes). |
 | **Learn face** (on) | Learns this person's face shape from the video while the head turns. About 3× more accurate than the average face. For MediaPipe points (best of all / built-in) it is skipped: the tracker uses a face measured against MediaPipe instead (the status says *MediaPipe-calibrated face*). MediaPipe draws bowed and turned faces as if they faced the camera a bit more than they do; the tracker now corrects that drift, measured on renders of our own heads at known angles. On a test shot with bows to 65° the error dropped from 11.3° to 7.3° on average (19° → 11.6° on the big bows and turns). |
 | **Map face** | See *Map the face* below. **✕** forgets the map. |
 | **Pick person** | Then click someone in the 2D view: follow them from this frame on (several people in shot). By default the person under your lined-up face is followed. |
 | **Fit check** | Rings where the tracked face points land on your model, lines to the detected points (green = close). |
-| **Face from** | *best of all* (default), *pose input* (DWPose / OpenPose / SDPose / ViTPose) or *built-in (MediaPipe)* — changing it needs a Run. Workflows saved before Stage T2.1 with *pose input* open as *best of all* (it uses the pose input too); pick *pose input* again to keep the old behaviour. |
+| **Face from** | *best of all* (default; difficult shots), *built-in (lightest)* (one MediaPipe pass, no pose node) or *pose input only* (DWPose / OpenPose / SDPose / ViTPose) — changing it needs a Run. Workflows saved before Stage T2.1 with *pose input* open as *best of all* (it uses the pose input too); pick *pose input only* again to keep the old behaviour. |
 | **Look check** (on) | When a head is picked up anew (after being hidden, or a different head), it must look like your person — the colours of hair, skin, hat around the head, compared with how they looked on the frames you confirmed. Following the same head frame to frame, the look may change (blur, an arm nearby). |
 | **⊘ Hidden** | Click on the first frame where your person's head is hidden, then on the last one: no head is used there (chips list the ranges; click a chip to un-mark it). |
 

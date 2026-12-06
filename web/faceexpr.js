@@ -41,8 +41,9 @@ function jawFromGap(g) {
   return 1;
 }
 const SNEER_FROM = ARKIT.map((n) => (n === "noseSneerLeft" ? ARKIT.indexOf("mouthUpperUpLeft") : n === "noseSneerRight" ? ARKIT.indexOf("mouthUpperUpRight") : -1));
-// frames of smoothing; blinks stay sharp
-const DEF_SMOOTH = { Brows: 2, Eyes: 0.7, Gaze: 1, Cheeks: 1.5, Nose: 1.5, Jaw: 1, Mouth: 1, Tongue: 1 };
+// Frames of smoothing. The filter is confidence- and motion-aware below, so these
+// can calm normal footage without making deliberate changes or blinks feel slow.
+const DEF_SMOOTH = { Brows: 2.5, Eyes: 0.8, Gaze: 1.5, Cheeks: 2, Nose: 2, Jaw: 1.5, Mouth: 1.5, Tongue: 1 };
 export const EXPR_QUALITY = { NONE: 1, GOOD: 2, UNSURE: 3, TURNED: 4 };
 const N = ARKIT.length;
 const LOOK = ARKIT.map((n) => n.startsWith("eyeLook"));
@@ -61,16 +62,43 @@ function button(label, title, fn, cls = "") {
   return b;
 }
 
-function gaussian(src, sigma) {
+function gaussian(src, sigma, reliability = null) {
   if (!(sigma > 0.05)) return src.slice();
   const r = Math.ceil(sigma * 3), w = [];
-  let ws = 0;
-  for (let k = -r; k <= r; k++) { const v = Math.exp(-(k * k) / (2 * sigma * sigma)); w.push(v); ws += v; }
+  for (let k = -r; k <= r; k++) w.push(Math.exp(-(k * k) / (2 * sigma * sigma)));
   const n = src.length, out = new Float32Array(n);
   for (let i = 0; i < n; i++) {
-    let s = 0;
-    for (let k = -r; k <= r; k++) s += w[k + r] * src[Math.min(n - 1, Math.max(0, i + k))];
-    out[i] = s / ws;
+    let s = 0, ws = 0;
+    for (let k = -r; k <= r; k++) {
+      const j = Math.min(n - 1, Math.max(0, i + k));
+      const q = w[k + r] * (reliability ? reliability[j] : 1);
+      s += q * src[j];
+      ws += q;
+    }
+    out[i] = ws > 1e-9 ? s / ws : src[i];
+  }
+  return out;
+}
+
+/**
+ * Per-frame trust for one expression channel. MediaPipe's face can be internally
+ * consistent yet emit one-frame blendshape impulses, particularly on a small or
+ * turned face. A point is down-weighted only when both neighbours predict a much
+ * calmer value. Sustained changes and monotonic motion keep full weight; blinks are
+ * exempt because a genuine blink may last one frame.
+ */
+function expressionReliability(col, base, valid, name, group) {
+  const out = Float32Array.from(base);
+  if (name.startsWith("eyeBlink") || col.length < 3) return out;
+  const floor = { Brows: 0.08, Eyes: 0.10, Gaze: 0.12, Cheeks: 0.08, Nose: 0.08, Jaw: 0.10, Mouth: 0.10, Tongue: 0.12 }[group] ?? 0.1;
+  for (let i = 1; i < col.length - 1; i++) {
+    if (!valid[i - 1] || !valid[i] || !valid[i + 1]) continue;
+    const trend = 0.5 * (col[i - 1] + col[i + 1]);
+    const neighbourMotion = Math.abs(col[i + 1] - col[i - 1]);
+    const excess = Math.max(0, Math.abs(col[i] - trend) - floor - 0.75 * neighbourMotion);
+    if (!excess) continue;
+    const score = excess / 0.18; // conservative: only obvious isolated impulses lose much weight
+    out[i] *= 1 / (1 + score ** 4);
   }
   return out;
 }
@@ -80,12 +108,18 @@ export function processExpressions(frames, settings) {
   const F = frames.length;
   const q = new Uint8Array(F);
   const ok = new Uint8Array(F);
+  const reliability = new Float32Array(F);
   frames.forEach((f, i) => {
-    if (!f) { q[i] = EXPR_QUALITY.NONE; return; }
+    if (!f) { q[i] = EXPR_QUALITY.NONE; reliability[i] = 0.12; return; }
     const turn = Math.max(Math.abs(f.yaw || 0), Math.abs(f.pitch || 0) * 1.2);
-    if (turn > 50) { q[i] = EXPR_QUALITY.TURNED; return; }
+    if (turn > 50) { q[i] = EXPR_QUALITY.TURNED; reliability[i] = 0.15; return; }
     ok[i] = 1;
     q[i] = turn <= 30 && (f.size || 0) >= 90 ? EXPR_QUALITY.GOOD : EXPR_QUALITY.UNSURE;
+    // Profiles and tiny faces still contribute, but clean nearby readings lead the
+    // weighted smoother. This avoids a hard step as a face crosses 30 degrees.
+    const turnTrust = Math.min(1, Math.max(0, (50 - turn) / 20));
+    const sizeTrust = Math.min(1, Math.max(0.2, (f.size || 0) / 90));
+    reliability[i] = q[i] === EXPR_QUALITY.GOOD ? 1 : 0.2 + 0.8 * turnTrust * sizeTrust;
   });
   // neutral: a frame you picked (average of the frames around it), or each value's usual low (5th percentile)
   const neutral = new Float32Array(N);
@@ -195,7 +229,8 @@ export function processExpressions(frames, settings) {
       i = next - 1;
     }
     const g = GROUPS[GROUP_IDX[j]];
-    const sm = gaussian(col, settings.smooth?.[g] ?? DEF_SMOOTH[g]);
+    const rel = expressionReliability(col, reliability, ok, ARKIT[j], g);
+    const sm = gaussian(col, settings.smooth?.[g] ?? DEF_SMOOTH[g], rel);
     const st = settings.strength?.[g] ?? DEF_STRENGTH[g];
     const top = settings.limit || 1;
     for (let i = 0; i < F; i++) values[i * N + j] = Math.min(top, Math.max(0, sm[i] * st));

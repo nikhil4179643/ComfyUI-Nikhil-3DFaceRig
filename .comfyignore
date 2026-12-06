@@ -2,3 +2,5 @@
 docs/images/
 docs/demo_clip.mp4
 .github/
+tests/
+package.json

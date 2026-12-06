@@ -40,6 +40,19 @@ The full reference for every button is in **[docs/GUIDE.md](docs/GUIDE.md)**.
 - About **2 GB of free disk space** and a few minutes. A graphics card helps but isn't required for the node itself.
 - Optional: a **pose node** (DWPose / ViTPose). Not needed — the node finds faces by itself.
 
+### Lowest-resource setup
+
+You do **not** need to run DWPose, OpenPose or ViTPose just to drive the head. In **Track**, choose
+**Face from: built-in (lightest)** and press Run. It uses one small MediaPipe face pass on the CPU, then the node's
+linear-time temporal stabilizer locks the 3D head to the visible face centre and removes isolated turn / move / depth
+jumps. The stabilizer is plain maths in the editor: no extra neural model, VRAM or dependency.
+
+Use **Best of all** when the shot has deep profiles, hands over the face, fast reframing or several people; it retries
+hard frames in several crops and therefore uses more CPU. Add a pose node only when you also need its body points or
+when it helps a particularly difficult shot. Expression reading defaults to MediaPipe's lighter one-face temporal mode.
+For a clip where the intended face is not the primary face, start ComfyUI with `FACERIG3D_EXPRESSION_FACES=2` (maximum
+4) and read the expressions again.
+
 ## 2. Install
 
 Pick **one** of these three ways.
@@ -138,7 +151,8 @@ than one frame: change frame and mark it too. This also helps tracking on hard s
 
 ![Track tab](docs/images/03_track.png)
 
-1. Keep **Face from: best of all (recommended)**.
+1. Keep **Face from: best of all** for difficult footage, or choose **built-in (lightest)** for an ordinary one-person
+   shot on a low-resource machine. Neither mode requires an external pose node.
 2. Press **▶ Track**. It takes a few seconds.
 3. Read the **timeline colours** under the frames:
    - **green** = followed well · **yellow** = a bit unsure · **orange** = filled in by following the skin (no face found)
@@ -206,7 +220,8 @@ That's it — your first head swap. 🎉
 | What you see | What to do |
 |---|---|
 | Console says *"Best of all needs MediaPipe"*, or Track says *"face learned"* | MediaPipe isn't installed in ComfyUI's Python. Run the install command in [step 2](#install-the-extra-python-packages-needed-for-b-and-c) with ComfyUI's Python, restart, press Run again. |
-| The head drifts away from the face on turns or bows | Make sure the status says *"MediaPipe-calibrated face"*. Then add an anchor where it drifts (fix the head by hand → **⦿ Set anchor**), or shape the curve in the **graph editor**. |
+| The head drifts away from the face on turns or bows | Update to a version with **Head lock**, re-run Track, and make sure the status says *"MediaPipe-calibrated face"*. Then add an anchor where it drifts (fix the head by hand → **⦿ Set anchor**), or shape the curve in the **graph editor**. |
+| The head or normal expressions shake | Re-run Track / Read expressions after updating (the caches are versioned). The new temporal stabilizer removes isolated jumps automatically. For persistent head movement raise **Turn smooth** or **Move smooth**; for a particular face group raise its **Face → From the video → Smoothing**. |
 | The head grows and shrinks | Raise **Depth smooth**, or switch on **Keep distance** (if the person doesn't really move closer / further). |
 | Nothing happens after Upload video | Press **Run** in ComfyUI once — the node reads the video when it runs. |
 | The first Run is slow | Normal: the node looks at every frame several ways. It's saved afterwards, so later runs are quick. |
