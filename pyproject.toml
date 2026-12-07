@@ -1,7 +1,7 @@
 [project]
 name = "comfyui-nikhil-3dfacerig"
 description = "3D Face Rig: swap a head in a video for a rigged 3D head — tracking, graph editor, expressions and guide videos for MiniMax H3 / Wan VACE."
-version = "1.0.0"
+version = "1.0.1"
 license = { file = "LICENSE" }
 dependencies = ["mediapipe>=0.10.14", "opencv-python-headless", "scipy", "numpy", "Pillow", "av"]
 

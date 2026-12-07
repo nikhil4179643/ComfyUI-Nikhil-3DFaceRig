@@ -33,19 +33,19 @@ const NAMES = {
   eyeBlink: "Blink (close eye)", eyeLookDown: "Look down", eyeLookUp: "Look up", eyeLookIn: "Look in (toward nose)",
   eyeLookOut: "Look out (toward ear)", eyeSquint: "Squint", eyeWide: "Eye wide open", eyeUpperLidUp: "Upper lid up",
   eyeUpperLidDown: "Upper lid down", eyeLowerLidUp: "Lower lid up", eyeLowerLidDown: "Lower lid down",
-  jawForward: "Jaw forward", jawLeft: "Jaw to her left", jawRight: "Jaw to her right", jawOpen: "Open jaw", jawBack: "Jaw back",
+  jawForward: "Jaw forward", jawLeft: "Jaw to their left", jawRight: "Jaw to their right", jawOpen: "Open jaw", jawBack: "Jaw back",
   jawClench: "Clench jaw", chinRaise: "Chin up (pushes lower lip up)",
   mouthClose: "Close lips (with jaw open)", mouthDimple: "Dimple", mouthFrown: "Corner down (frown)", mouthSmile: "Corner up (smile)",
   mouthStretch: "Corner out (wide mouth)", mouthFunnel: "Lips funnel (an 'oo')", mouthPucker: "Lips pucker (kiss)",
-  mouthLeft: "Mouth to her left", mouthRight: "Mouth to her right", mouthUp: "Mouth up", mouthDown: "Mouth down",
+  mouthLeft: "Mouth to their left", mouthRight: "Mouth to their right", mouthUp: "Mouth up", mouthDown: "Mouth down",
   mouthLowerDown: "Lower lip down", mouthUpperUp: "Upper lip up", mouthUpperDown: "Upper lip down", mouthLowerUp: "Lower lip up",
   mouthPress: "Press lips together", mouthRollLower: "Roll lower lip in", mouthRollUpper: "Roll upper lip in",
   mouthRollOutUpper: "Roll upper lip out", mouthRollOutLower: "Roll lower lip out", mouthShrugLower: "Lower lip pout (shrug)",
   mouthShrugUpper: "Upper lip shrug", mouthCornerNarrow: "Corner in (narrow mouth)", mouthCornerPinch: "Corner pinch",
   mouthPurseUpper: "Purse upper lip", mouthPurseLower: "Purse lower lip", mouthPushUpper: "Push upper lip out",
   mouthPushLower: "Push lower lip out", noseSneer: "Nose wrinkle (sneer)", noseFlare: "Nostril flare",
-  tongueOut: "Tongue out", tongueUp: "Tongue up", tongueDown: "Tongue down", tongueLeft: "Tongue to her left",
-  tongueRight: "Tongue to her right", tongueCurl: "Curl tongue", tongueWide: "Widen tongue",
+  tongueOut: "Tongue out", tongueUp: "Tongue up", tongueDown: "Tongue down", tongueLeft: "Tongue to their left",
+  tongueRight: "Tongue to their right", tongueCurl: "Curl tongue", tongueWide: "Widen tongue",
 };
 // shapes that exist both for both sides at once and per side: the both-sides one says so
 const BOTH = new Set(["browInnerUp", "cheekPuff", "mouthRollUpper", "mouthRollLower"]);

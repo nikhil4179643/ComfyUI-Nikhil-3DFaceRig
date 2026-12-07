@@ -305,7 +305,7 @@ export class RenderPanel {
     this.routeNote = el("div", "rp-note", "");
     box.append(this.routeNote);
     head("Head-cam video", box, true);
-    this.camSeg = this.seg(box, [["real", "Real face", "Her real face, cropped steady with the rig's tracking"],
+    this.camSeg = this.seg(box, [["real", "Real face", "The real face, cropped steady with the rig's tracking"],
       ["3d", "3D head", "The 3D head with your Face tab expressions, on grey"]], () => H().cam, (k) => { H().cam = k; this.pic = "head_cam"; this.syncUI(); this.changed(); });
     this.framingIn = this.slider(box, "Framing", 0, 100, () => H().framing, (x) => { H().framing = x; }, "How much room around the head: tight … loose", "");
     this.camNote = el("div", "rp-note", "");
@@ -354,7 +354,7 @@ export class RenderPanel {
     this.faceswapChk.checked = !!H.faceswap;
     this.camNote.textContent = H.cam === "3d"
       ? "The 3D head with your Face tab edits, on grey. Use it when you changed or added expressions."
-      : "Her real face, cropped steady with the rig's tracking. Best when you kept the video's own expressions.";
+      : "The real face, cropped steady with the rig's tracking. Best when you kept the video's own expressions.";
     const route = { ref_cn: "replace", ref: "replace" }[H.route] || H.route;
     this.routeNote.textContent = route === "new"
       ? "A new shot of your character doing the same acting. H3 chooses the framing, so it won't line up with your video (no Composite)."

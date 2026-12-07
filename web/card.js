@@ -136,7 +136,7 @@ export class NodeCard {
     // timeline
     v.miniTl = document.createElement("canvas");
     v.miniTl.className = "fr3d-minitl";
-    v.miniTl.title = "Track: how sure the tracking is · Face: her expressions · Keys: your keys and anchors. Click or drag to scrub";
+    v.miniTl.title = "Track: how sure the tracking is · Face: the expressions · Keys: your keys and anchors. Click or drag to scrub";
     this.bindScrub(v.miniTl);
     // message line + buttons
     v.cardInfo = el("div", "fr3d-cardinfo");
@@ -147,7 +147,7 @@ export class NodeCard {
     v.cardOpenBtn = open;
     this.autoBtn = el("button", "fr3d-btn fc-auto", "Auto setup");
     this.autoBtn.type = "button";
-    this.autoBtn.title = "Line up the head on her clearest face, track the whole video and read her expressions, in one go (needs the video and pose data: connect them and press Run first)";
+    this.autoBtn.title = "Line up the head on the clearest face, track the whole video and read the expressions, in one go (needs the video and pose data: connect them and press Run first)";
     this.autoBtn.onclick = (e) => { e.stopPropagation(); this.autoSetup(); };
     foot.append(open, this.autoBtn);
     card.append(head, view, tr, v.miniTl, v.cardInfo, foot);
@@ -259,7 +259,7 @@ export class NodeCard {
     const tracked = v.layers.layers.some((l) => l.isTrack);
     if (!tracked) return ["Not tracked", "#ffb02e", "Line up and track the head: Auto setup, or the editor's Line up and Track tabs"];
     const ex = v.expr;
-    if (!(ex?.raw && ex.framesId === ex.currentFramesId?.())) return ["Read the face", "#ffb02e", "Read her expressions: Auto setup, or the editor's Face tab"];
+    if (!(ex?.raw && ex.framesId === ex.currentFramesId?.())) return ["Read the face", "#ffb02e", "Read the expressions: Auto setup, or the editor's Face tab"];
     return ["Ready", "#4fd18b", "Tracked and expressions read: connect the outputs you need and press Run"];
   }
 
@@ -386,7 +386,7 @@ export class NodeCard {
       const f = T.bestFaceFrame();
       if (f < 0) throw new Error("no clear face found in the pose data");
       v.setFrame(f);
-      this.say(`Lining up on frame ${f} (her clearest face)…`, "busy");
+      this.say(`Lining up on frame ${f} (the clearest face)…`, "busy");
       await new Promise((r) => setTimeout(r, 30));
       if (!T.autoLineUp()) throw new Error(`couldn't line up on frame ${f}`);
       T.setAnchor();
@@ -395,12 +395,12 @@ export class NodeCard {
       if (!v.layers.layers.some((l) => l.isTrack)) throw new Error("tracking didn't finish");
       const ex = v.expr;
       if (ex && !(ex.raw && ex.framesId === ex.currentFramesId())) {
-        this.say("Reading her expressions…", "busy");
+        this.say("Reading the expressions…", "busy");
         await ex.read();
         const t0 = performance.now();
         while (ex.reading && performance.now() - t0 < 15 * 60 * 1000) {
           await new Promise((r) => setTimeout(r, 400));
-          if (ex.progress?.textContent) this.say(`Reading her expressions… ${ex.progress.textContent}`, "busy");
+          if (ex.progress?.textContent) this.say(`Reading the expressions… ${ex.progress.textContent}`, "busy");
         }
       }
       if (ex && !ex.raw) throw new Error("reading the expressions didn't finish");

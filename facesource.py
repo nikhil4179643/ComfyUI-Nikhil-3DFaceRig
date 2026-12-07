@@ -27,7 +27,7 @@ import numpy as np
 from . import trackdata as TD
 from . import video as V
 
-VERSION = "fs10"  # fs10: restart only after a stretch with no face at all; fs9:  # fs9: after a long gap, the same person (by place); fs8:  # fs8: MediaPipe preferred over the pose node; fs7:  # fs6: the face path keeps faces before a long gap; fs5:  # fs5: reframe_at (the frames themselves) for the smoother; fs4:  # fs4: reframes (black band jumps) listed for the tracker;  # fs3: gaps bridged by following the skin (optical flow) from both sides
+VERSION = "fs13"  # fs13: grey tries (coloured stage light); fs12: fs12: searched faces checked up close; fs11: small faces searched for square by square; fs10: fs10: restart only after a stretch with no face at all; fs9:  # fs9: after a long gap, the same person (by place); fs8:  # fs8: MediaPipe preferred over the pose node; fs7:  # fs6: the face path keeps faces before a long gap; fs5:  # fs5: reframe_at (the frames themselves) for the smoother; fs4:  # fs4: reframes (black band jumps) listed for the tracker;  # fs3: gaps bridged by following the skin (optical flow) from both sides
 
 # ---------------------------------------------------------------- the head ----
 def _face3d():
@@ -111,6 +111,9 @@ def _look_cost(lk, base):
     return min(c, 2.5)
 
 
+SEARCH_FIT = 0.07        # a searched face must fit our face this well...
+SEARCH_SAME = 0.1        # ...and be found again up close this near (in face sizes)
+SEARCH_EVERY = 5         # frames with no face anywhere near: search square by square every this many
 POSE_INPUT_COST = 1.0    # the pose node's face (DWPose / ViTPose): used where MediaPipe has none or a poor one
 
 
@@ -158,7 +161,19 @@ def _to68(face478):
     return np.array([face478[j] for j in TD.MP68], float)
 
 
-def _crop_faces(detect, rgb, box, mirror=False, rot=0.0, scale=2.4, out=512, dy=0.0):
+def _searched_ok(detect, rgb, xy01):
+    """A face found by the square search must look like a face (a clean fit) and be found again, in the same
+    place, when zoomed in on: a pattern in the background lights or clothes rarely passes both."""
+    h, w = rgb.shape[:2]
+    px = xy01 * [w, h]
+    f = fit(px, np.full(68, 0.9))
+    if f is None or f["score"] > SEARCH_FIT:
+        return False
+    box = _face_box(px)
+    return any(np.abs(a * [w, h] - px).mean() / box[2] < SEARCH_SAME for a in _crop_faces(detect, rgb, box))
+
+
+def _crop_faces(detect, rgb, box, mirror=False, rot=0.0, scale=2.4, out=512, dy=0.0, grey=False):
     """MediaPipe on a square crop around box = (cx, cy, size) in pixels of rgb -> faces as 68x2 (0..1 of rgb).
     dy: move the crop down (in face sizes): a bowed face sits low on the head."""
     import cv2
@@ -171,6 +186,9 @@ def _crop_faces(detect, rgb, box, mirror=False, rot=0.0, scale=2.4, out=512, dy=
     im = cv2.warpAffine(rgb, M, (out, out), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
     if mirror:
         im = np.ascontiguousarray(im[:, ::-1])
+    if grey:                                       # coloured stage light (blue / pink skin): shapes only
+        g = cv2.cvtColor(im, cv2.COLOR_RGB2GRAY)
+        im = np.ascontiguousarray(np.repeat(g[..., None], 3, 2))
     found = []
     Mi = cv2.invertAffineTransform(M)
     for f in detect(im):
@@ -269,6 +287,29 @@ def best_faces(frames_id, frame_iter, pose_id=None, log=print, progress=None) ->
         found = [_to68(f) for f in detect(TD._small(rgb))]
         full.append(found)
         looks.append([look(rgb, xy * [rgb.shape[1], rgb.shape[0]]) for xy in found])
+    srcs = [["built-in"] * len(f) for f in full]
+
+    # pass 1b: no face and no pose person for a while (a small face in a big frame, nothing to zoom into):
+    # look at the frame square by square, every few frames. Each find then guides the zoomed retries nearby.
+    seen = [bool(full[i]) or bool(pose[i]) for i in range(n)]
+    searched, last = 0, -SEARCH_EVERY
+    for i in range(n):
+        if seen[i]:
+            last = i
+            continue
+        if i - last < SEARCH_EVERY:
+            continue
+        last = i
+        rgb = frames.get(i)
+        for f in TD.search_faces(detect, rgb):
+            xy = _to68(f)
+            if not _searched_ok(detect, rgb, xy):
+                continue                            # a "face" in the lights or the clothes: not found again up close
+            full[i].append(xy); srcs[i].append("built-in, searched")
+            looks[i].append(look(rgb, xy * [rgb.shape[1], rgb.shape[0]]))
+        searched += 1
+    if log and searched:
+        log(f"best of all: searched {searched} frames square by square ({sum(s_.count('built-in, searched') for s_ in srcs)} faces)")
 
     base_look = [None]
 
@@ -298,8 +339,8 @@ def best_faces(frames_id, frame_iter, pose_id=None, log=print, progress=None) ->
                     if c:
                         q["cands"].append(c)
             ps.append(q)
-        for xy, lk in zip(full[i], looks[i]):
-            c = cand(xy, np.full(68, 0.9), "built-in")
+        for xy, lk, src in zip(full[i], looks[i], srcs[i]):
+            c = cand(xy, np.full(68, 0.9), src)
             if c is None:
                 continue
             c["look"] = lk
@@ -347,10 +388,11 @@ def best_faces(frames_id, frame_iter, pose_id=None, log=print, progress=None) ->
         return None
 
     # pass 2: zoomed / mirrored / turned retries where a person has no good face
-    tries = [("zoomed", {}), ("mirrored", {"mirror": True}), ("turned", {"rot": 25}), ("turned", {"rot": -25}),
+    tries = [("zoomed", {}), ("grey", {"grey": True}), ("mirrored", {"mirror": True}), ("grey", {"grey": True, "mirror": True}), ("turned", {"rot": 25}), ("turned", {"rot": -25}),
              ("lower", {"dy": 0.3, "scale": 1.8}), ("lower", {"dy": 0.3, "scale": 1.8, "mirror": True}),
              ("wide", {"scale": 3.4}), ("mirrored", {"mirror": True, "rot": 25}), ("mirrored", {"mirror": True, "rot": -25}),
-             ("higher", {"dy": -0.25, "scale": 1.8})]
+             ("higher", {"dy": -0.25, "scale": 1.8}), ("grey", {"grey": True, "dy": 0.3, "scale": 1.8}),
+             ("grey", {"grey": True, "rot": 25}), ("grey", {"grey": True, "rot": -25})]
     retried = 0
     for i in range(n):
         targets = [(q, guess_of(i, q)) for q in people[i]]

@@ -296,6 +296,34 @@ def video_frames(name: str):
 
 
 # ------------------------------------------------------------ face map (4.6) ----
+def search_faces(detect, rgb: np.ndarray, out: int = 512) -> list:
+    """Faces too small to be found in one look at the whole frame (a 4K shot, a person far away): look at
+    overlapping squares of it instead. -> faces like detect() gives, in 0..1 of the whole frame."""
+    H, W = rgb.shape[:2]
+    found, boxes = [], []
+    for frac in (1.0, 0.6):
+        s = max(32, int(min(W, H) * frac))
+        st = max(1, s // 2)
+        ys = sorted(set(list(range(0, H - s + 1, st)) + [H - s]))
+        xs = sorted(set(list(range(0, W - s + 1, st)) + [W - s]))
+        for y in ys:
+            for x in xs:
+                im = np.asarray(Image.fromarray(np.ascontiguousarray(rgb[y:y + s, x:x + s])).resize((out, out), Image.BILINEAR))
+                for f in detect(im):
+                    a = np.array(f, float)
+                    a[:, 0] = (a[:, 0] * s + x) / W
+                    a[:, 1] = (a[:, 1] * s + y) / H
+                    cx, cy = a[:, 0].mean() * W, a[:, 1].mean() * H
+                    w = (a[:, 0].max() - a[:, 0].min()) * W
+                    if any(np.hypot(cx - bx, cy - by) < 0.5 * max(w, bw) for bx, by, bw in boxes):
+                        continue                    # the same face, seen in two squares
+                    boxes.append((cx, cy, w))
+                    found.append(a)
+        if found:
+            break                                   # big squares were enough: skip the small ones
+    return found
+
+
 def model_face(png: bytes):
     """'Find it for me': the face on a picture of your model (rendered front-on in the editor).
     Returns 68 face points [x, y] in 0..1 of the picture, or None if no face is found."""
@@ -310,6 +338,8 @@ def model_face(png: bytes):
         lo, hi = np.percentile(rgb, 2), np.percentile(rgb, 98)
         rgb2 = np.clip((rgb.astype(np.float32) - lo) * (255.0 / max(hi - lo, 1.0)), 0, 255).astype(np.uint8)
         faces = detect(rgb2)
+    if not faces:
+        faces = search_faces(detect, rgb)          # a small face in a big frame (Mark face on a 4K shot)
     if not faces:
         return None
     face = max(faces, key=lambda f: (max(p[0] for p in f) - min(p[0] for p in f)))

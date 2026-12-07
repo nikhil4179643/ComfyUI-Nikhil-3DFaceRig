@@ -447,13 +447,13 @@ export class FaceRigViewer {
     this.autoLineBtn.className = "fr3d-btn";
     this.autoLineBtn.type = "button";
     this.autoLineBtn.textContent = "✦ Auto line-up";
-    this.autoLineBtn.title = "Put the model on her head on this frame: place, size and angle, from her face dots. Then nudge if needed";
+    this.autoLineBtn.title = "Put the model on their head on this frame: place, size and angle, from the face dots. Then nudge if needed";
     this.autoLineBtn.onclick = () => this.tracker?.autoLineUp();
     this.markFaceBtn = document.createElement("button");
     this.markFaceBtn.className = "fr3d-btn";
     this.markFaceBtn.type = "button";
     this.markFaceBtn.textContent = "Mark face";
-    this.markFaceBtn.title = "Mark her face on this frame (eyes, nose, mouth, chin, ears): where the pose node got it wrong or her face is half hidden";
+    this.markFaceBtn.title = "Mark the face on this frame (eyes, nose, mouth, chin, ears): where the pose node got it wrong or the face is half hidden";
     this.markFaceBtn.onclick = () => (this.tracker?.mode === "vmark" ? this.tracker.setMode(null) : this.tracker?.openMarks());
     section("line", this.autoLineBtn, this.markFaceBtn, this.dimCtl.wrap, this.faceCtl.wrap, this.dotsBtn, this.maskBtn, this.video3dBtn, this.spaceBtn, this.centerPivotBtn, this.resetBtn);
     this.tracker = new TrackController(this); // stage 4: the Track tab

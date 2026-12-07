@@ -70,7 +70,7 @@ export class TrackController {
     this.picks = []; // {frame, x, y}: "follow this person from here"
     this.hiddenRanges = []; // [[first, last]]: frames you marked hidden (no head is used there)
     this.hideStart = null;
-    this.carries = []; // {from, to, frame, x, y, raw}: hidden stretches where her head moves with another head
+    this.carries = []; // {from, to, frame, x, y, raw}: hidden stretches where their head moves with another head
     this.turnWith = 0.5; // how much of that head's turning she follows
     this.range = null; // {start, end} or null = whole clip
     this.turn = 2.5;
@@ -90,7 +90,7 @@ export class TrackController {
     this.trackId = null; // ids of the Tracking / Fixes layers
     this.fixesId = null;
     this.mode = null; // "pick" | "map" | "vmark" | "carry"
-    this.marks = new Map(); // frame -> 10 slots [x, y] (0..1 of the video) you marked on her face, null = not marked
+    this.marks = new Map(); // frame -> 10 slots [x, y] (0..1 of the video) you marked on the face, null = not marked
     this._quality = [];
     this.attached = null; // per tracked frame: attach() output (for the fit check)
     this.buildUI();
@@ -113,8 +113,8 @@ export class TrackController {
     };
     const group = (...c) => { const g = el("div", "fr3d-group"); g.append(...c); return g; };
 
-    this.markBtn = btn("Mark face", "Mark her face on this frame (same 10 points as Map face): where the pose node got it wrong, or her face is half hidden. Tracking then uses your points here", () => (this.mode === "vmark" ? this.setMode(null) : this.openMarks()));
-    this.autoBtn = btn("✦ Auto line-up", "Put the model on her head on this frame: place, size and angle (from her face dots, or her tracked head). Check it, nudge if needed, then ⦿ Set anchor", () => this.autoLineUp());
+    this.markBtn = btn("Mark face", "Mark the face on this frame (same 10 points as Map face): where the pose node got it wrong, or the face is half hidden. Tracking then uses your points here", () => (this.mode === "vmark" ? this.setMode(null) : this.openMarks()));
+    this.autoBtn = btn("✦ Auto line-up", "Put the model on their head on this frame: place, size and angle (from the face dots, or their tracked head). Check it, nudge if needed, then ⦿ Set anchor", () => this.autoLineUp());
     this.anchorBtn = btn("⦿ Set anchor", "Use what you see on this frame as a lined-up frame for tracking (line the face up first). Any fix key on this frame becomes part of it.", () => this.setAnchor());
     this.unanchorBtn = btn("✕", "Remove the anchor on this frame", () => this.removeAnchor());
     this.anchorList = el("span", "fr3d-anchors");
@@ -158,7 +158,7 @@ export class TrackController {
     this.turnCtl = slider("Turn smooth", "Smooths the head's turning. One-frame detector jumps are rejected automatically; raise this for persistent shake, or lower it for very fast turns.", "turn", 10);
     this.moveCtl = slider("Move smooth", "Smooths the head's position on the screen. Rotation is compensated so the middle of the head stays stuck to the face.", "move", 10);
     this.depthCtl = slider("Depth smooth", "Smooths how near / far the head is (its size). One-frame size jumps are rejected automatically; raise this if the model still swells and shrinks.", "depth", 20);
-    this.keepBtn = btn("Keep distance", "Keep the head at one distance (her usual one in this shot): only its place and turn follow the video. For shots where she doesn't really come closer or go further.", () => { this.keepDepth = !this.keepDepth; this.syncUI(); this.scheduleApply(); this.v.opts.onStateChanged?.(); });
+    this.keepBtn = btn("Keep distance", "Keep the head at one distance (their usual one in this shot): only its place and turn follow the video. For shots where the person doesn't really come closer or go further.", () => { this.keepDepth = !this.keepDepth; this.syncUI(); this.scheduleApply(); this.v.opts.onStateChanged?.(); });
 
     this.learnBtn = btn("Learn face", "Learn this person's face shape from the video (more accurate when the head turns). On by default.", () => { this.learn = !this.learn; this.syncUI(); this.hint(`Learn face ${this.learn ? "on" : "off"}. Press ▶ Track`); });
     this.lookBtn = btn("Look check", "When a head is picked up anew (after being hidden, or a different head), it must look like your person: hair, skin, hat colours around the head. Stops the tracking jumping to someone else.", () => { this.lookCheck = !this.lookCheck; this.syncUI(); this.hint(`Look check ${this.lookCheck ? "on" : "off"}. Press ▶ Track`); this.v.opts.onStateChanged?.(); });
@@ -181,7 +181,7 @@ export class TrackController {
     this.clearFitBtn = btn("✕", "Forget the face map (use the guess / average face again)", () => this.clearFit());
     this.hideBtn = btn("⊘ Hidden", "Mark frames where your person's head is hidden: click on the first hidden frame, then on the last one. No head is used there; anchors you set there are your guesses.", () => this.markHidden());
     this.hiddenList = el("span", "fr3d-anchors");
-    this.carryBtn = btn("⇄ Move with", "On a grey (hidden) frame: click this, then click the head your person is leaning on / hidden behind (2D view). Over that hidden stretch her head moves with that head.", () => this.setMode(this.mode === "carry" ? null : "carry"));
+    this.carryBtn = btn("⇄ Move with", "On a grey (hidden) frame: click this, then click the head your person is leaning on / hidden behind (2D view). Over that hidden stretch their head moves with that head.", () => this.setMode(this.mode === "carry" ? null : "carry"));
     this.carryList = el("span", "fr3d-anchors");
     this.turnWithCtl = (() => {
       const wrap = el("label", "fr3d-slider");
@@ -295,7 +295,7 @@ export class TrackController {
       b.type = "button";
       b.className = "fr3d-chip fr3d-chip-carry";
       b.textContent = `${c.from}–${c.to} ⇄ ✕`;
-      b.title = `Frames ${c.from}–${c.to}: her head moves with another head. Click to remove.`;
+      b.title = `Frames ${c.from}–${c.to}: their head moves with another head. Click to remove.`;
       b.onclick = () => this.removeCarry(c);
       this.carryList.append(b);
     }
@@ -869,7 +869,7 @@ export class TrackController {
     if (!S) return;
     const n = S.pts.filter(Boolean).length;
     if (S.at < 0) this.hint(`Frame ${S.frame}: ${n} points marked. Press Done, or go to another frame to mark it too`);
-    else this.hint(`Frame ${S.frame} · ${S.at + 1}/10: click the ${TR.MAP_POINTS[S.at].name.replace("the model's", "her").replace("turn the model to see it", "if you can see it")} in the 2D view. Skip what you can't see · drag a point to move it · Esc cancels`);
+    else this.hint(`Frame ${S.frame} · ${S.at + 1}/10: click the ${TR.MAP_POINTS[S.at].name.replace("the model's", "their").replace("turn the model to see it", "if you can see it")} in the 2D view. Skip what you can't see · drag a point to move it · Esc cancels`);
   }
 
   /** Pointer down in the 2D view while marking: grab a point to drag it, or place the next one. */
@@ -943,7 +943,7 @@ export class TrackController {
     if (!v.frames?.meta) { this.hint("No video frames to look at", "error"); return; }
     this.vmBusy = true;
     this.renderMarkPanel();
-    this.hint(`Looking for her face on frame ${S.frame}…`);
+    this.hint(`Looking for the face on frame ${S.frame}…`);
     try {
       const blob = await (await fetch(v.frames.url(S.frame))).blob();
       const data = await new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(blob); });
@@ -954,7 +954,7 @@ export class TrackController {
       const pairs = [];
       TR.MAP_POINTS.forEach((m, k) => { if (m.i !== undefined) pairs.push([k, j.points[m.i]]); });
       this.markSet(pairs);
-      this.hint("Placed 8 face points. Check they're on HER face (drag any that are off), add an ear if you see it, then Done");
+      this.hint("Placed 8 face points. Check they're on the person's face (drag any that are off), add an ear if you see it, then Done");
     } catch (err) {
       this.hint(`Find it for me failed: ${err?.message || err}`, "error");
     } finally {
@@ -980,9 +980,9 @@ export class TrackController {
     const n = S.pts.filter(Boolean).length;
     const others = [...this.marks.keys()].filter((f) => f !== S.frame).sort((a, b) => a - b);
     renderPointPanel(p, S, {
-      title: `Mark her face · frame ${S.frame}`,
+      title: `Mark the face · frame ${S.frame}`,
       sub: others.length ? `also marked: ${others.slice(0, 8).join(", ")}${others.length > 8 ? "…" : ""}` : "only the points you can see",
-      note: "Click each point you can see on HER face, in order; <b>Skip</b> the hidden ones. Right = her right (on your left).<br><br>Drag a point to move it. Change frame to mark another one.",
+      note: "Click each point you can see on the person's face, in order; <b>Skip</b> the hidden ones. Right = their right (on your left).<br><br>Drag a point to move it. Change frame to mark another one.",
       busy: this.vmBusy,
       rows: [
         [["find", this.vmBusy ? "Looking…" : "Find it for me", true, this.vmBusy], ["dots", "Use pose dots"], ["undo", "Undo", false, !S.hist.length], ["skip", "Skip", false, S.at < 0]],
@@ -1134,7 +1134,7 @@ export class TrackController {
     }
     if (!head && this.raw && !this.stale() && f >= this.raw.start && f <= this.raw.end && this.raw.rows[f - this.raw.start]?.ok) {
       head = TR.smoothTrack(this.raw, { turn: this.turn, move: this.move, depth: this.depth, keepDepth: this.keepDepth })[f - this.raw.start];
-      from = "her tracked head";
+      from = "their tracked head";
     } else if (!head) {
       const people = pose.frames[f];
       let i = this.followedAt(f);
@@ -1147,9 +1147,9 @@ export class TrackController {
         });
       }
       const r = i >= 0 ? TR.solveOne(people[i], cam, shape) : null;
-      if (r && !r.sparse && r.err < 0.25) { head = r; from = "her face dots"; }
+      if (r && !r.sparse && r.err < 0.25) { head = r; from = "the face dots"; }
     }
-    if (!head) { this.hint("No clear face on this frame: go to a frame where her face dots show (green on the strip)", "error"); return false; }
+    if (!head) { this.hint("No clear face on this frame: go to a frame where the face dots show (green on the strip)", "error"); return false; }
     const face = this.modelFace(shape); // the same face shape the head was solved with
     if (!face) { this.hint("Couldn't read the model's shape", "error"); return false; }
     // keep the model about as far away as it is now (a video can't tell big-and-far from small-and-near):
@@ -1164,7 +1164,7 @@ export class TrackController {
     if (this.fit) {
       const target = this.marks.get(f) || this.dotsAsMarks(f);
       const r = target && this.fitModelAt(target, { P: L.P, Q: L.Q, s: L.s }, v.pivot.toArray(), cam);
-      if (r) { L.P = r.P; L.Q = r.Q; refined = this.marks.has(f) ? ", fitted to your marks" : ", fitted to her face dots"; }
+      if (r) { L.P = r.P; L.Q = r.Q; refined = this.marks.has(f) ? ", fitted to your marks" : ", fitted to the face dots"; }
     }
     const w = this.fromCV(L.P, L.Q, cam.cam);
     v.pushUndo();
@@ -1497,7 +1497,7 @@ export class TrackController {
       if (seen < n * 0.6) {
         this.hint(`That head was only found on ${seen} of ${n} frames (blue). The grey frames between are guessed: check them, and add ⦿ Set anchor where they look wrong`, "warn");
       } else {
-        this.hint(`Frames ${carry.from}–${carry.to}: her head now moves with that head (found on ${seen} of ${n} frames). Nudge it on any frame there and press ⦿ Set anchor to correct it`);
+        this.hint(`Frames ${carry.from}–${carry.to}: their head now moves with that head (found on ${seen} of ${n} frames). Nudge it on any frame there and press ⦿ Set anchor to correct it`);
       }
     }
     v.opts.onStateChanged?.();
@@ -1544,7 +1544,7 @@ export class TrackController {
     } else if (mode === "carry") {
       const st = this.hiddenStretch(this.v.frame);
       if (!st) { this.mode = null; this.hint("Go to a grey (hidden) frame first: ⇄ Move with works on a hidden stretch (press ▶ Track first)", "error"); this.syncUI(); return; }
-      this.hint(`Frames ${st[0]}–${st[1]} are hidden: click the head she's leaning on / hidden behind (2D view). Esc cancels`);
+      this.hint(`Frames ${st[0]}–${st[1]} are hidden: click the head they're leaning on / hidden behind (2D view). Esc cancels`);
     } else {
       this.updateMarkers();
     }

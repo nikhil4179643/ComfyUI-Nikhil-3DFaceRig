@@ -1,7 +1,15 @@
 # Changelog
 
-## Unreleased — steadier, lighter tracking
+## v1.0.1
 
+- **Small faces in big frames** (4K shots, a person further away): when no face is found and no pose node is
+  connected, the node now looks at the frame square by square, and each face it finds guides the zoomed passes
+  on the frames around it. "Find it for me" in Mark face does the same. Faces found this way must pass a
+  check up close, so patterns in background lights or clothes aren't taken for faces.
+- **Coloured stage light** (blue / pink skin): where the normal tries find no face, the node also tries a grey
+  version of the head, which leaves only the shapes of the eyes, nose and mouth.
+  (A 10-second 4K concert clip: faces on 240 of 270 frames, up from 32.)
+- The editor's wording no longer assumes the person is a woman ("Mark the face", "the face dots"…).
 - **Head lock:** tracking now smooths the visible centre of the rigid head and compensates translation when rotation is
   filtered, so the model no longer slides off the face during ordinary turns.
 - **Jitter rejection:** isolated position, depth and rotation impulses are down-weighted before the existing motion
@@ -11,6 +19,7 @@
   both steadier and lighter; set `FACERIG3D_EXPRESSION_FACES=2` (up to 4) before starting ComfyUI for multi-face clips.
 - **Low-resource path:** the Track source menu now calls out **Built-in (lightest)**: one MediaPipe pass, with no
   DWPose / OpenPose / ViTPose node required.
+
 
 ## v1.0.0 — Head swap (first public release)
 
